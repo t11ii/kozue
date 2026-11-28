@@ -10,7 +10,6 @@ import type { MsgKey } from '../i18n.ts';
 import { t } from '../i18n.ts';
 import { isMac } from '../platform.ts';
 import { h } from './dom.ts';
-import { logo } from './icons.ts';
 import { keyHint } from './menu.ts';
 import { drawDocThumb } from './thumb.ts';
 
@@ -213,11 +212,12 @@ export class Dialogs {
   }
 
   about(): void {
+    const icon = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
     void this.modal((close) =>
       h(
         'div',
         { class: 'modal about', role: 'dialog' },
-        h('div', { class: 'about-logo', html: logo }),
+        h('div', { class: 'about-logo' }, h('img', { src: icon?.href ?? './favicon.svg', alt: '', width: 64, height: 64 })),
         h('h2', null, 'Kozue'),
         h('p', { class: 'muted' }, t('version', { v: APP_VERSION })),
         h('p', null, t('aboutText')),

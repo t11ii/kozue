@@ -113,13 +113,3 @@ export const icons = {
   structFishbone: svg(FISHBONE),
   structFishboneRight: svg(flipH(FISHBONE)),
 } as const;
-
-/** App logo: a twig with three shoots. */
-export const logo =
-  '<svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">' +
-  '<defs><linearGradient id="kz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>' +
-  '<rect x="4" y="4" width="56" height="56" rx="14" fill="url(#kz)"/>' +
-  '<g fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round">' +
-  '<path d="M20 32c10 0 9-12 20-12"/><path d="M20 32h22"/><path d="M20 32c10 0 9 12 20 12"/></g>' +
-  '<circle cx="20" cy="32" r="5.2" fill="#fff"/><circle cx="43" cy="20" r="3.6" fill="#fff"/>' +
-  '<circle cx="45" cy="32" r="3.6" fill="#fff"/><circle cx="43" cy="44" r="3.6" fill="#fff"/></svg>';
