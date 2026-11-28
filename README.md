@@ -23,8 +23,10 @@
 | 使う環境 | ファイル |
 | --- | --- |
 | macOS 11 以降（Apple シリコン / Intel 共通） | `Kozue_<バージョン>_universal.dmg` |
-| Windows（64 ビット） | `Kozue_<バージョン>_x64-setup.exe`（または `.msi`） |
+| Windows（x64） | `Kozue_<バージョン>_windows_x64.zip` を展開し、`Kozue.exe` を起動 |
 | インストールせずにブラウザで使う | `Kozue.html`（Chrome / Edge で開く） |
+
+Windows の ZIP 版は WebView2 Runtime を使用します。PC に入っていない場合は、[Microsoft の配布ページ](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)から Evergreen Runtime をインストールしてください。
 
 > 開発元の証明書による署名（Apple の公証、Windows のコード署名）はしていません。初回の起動時だけ、
 > macOS では警告を閉じてから「システム設定 → プライバシーとセキュリティ」の「このまま開く」、
@@ -41,15 +43,15 @@ npm run app:build        # → src-tauri/target/release/bundle/macos/Kozue.app (
 
 ### 自分でビルドする: Windows
 
-Windows 上で同じコマンドを実行します（[Rust](https://rustup.rs/) と Node.js、Visual Studio の「C++ によるデスクトップ開発」が必要）。
+Windows に [Rust](https://rustup.rs/)、Node.js（CI では 24）、Visual Studio の「C++ によるデスクトップ開発」を用意します。
 
 ```sh
 npm install
-npm run app:build        # → src-tauri\target\release\bundle\nsis\Kozue_0.2.0_x64-setup.exe
+npm run build:windows    # → standalone/Kozue_<バージョン>_windows_x64.zip
 ```
 
 手元に Windows の開発環境がなければ、このリポジトリを GitHub に push して Actions の **build** ワークフローを実行すると、
-macOS (.dmg) と Windows (.exe / .msi) のインストーラーが成果物としてダウンロードできます
+macOS 版 (.dmg)、Windows 版 (.zip)、ブラウザ版 (Kozue.html) を成果物としてダウンロードできます
 （[`.github/workflows/build.yml`](.github/workflows/build.yml)）。
 `v0.1.0` のようなタグを push すると、同じファイルを添付したリリースの下書きも作られます（公開は手動です）。
 

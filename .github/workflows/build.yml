@@ -1,4 +1,4 @@
-# Builds the desktop installers for macOS and Windows, plus the single-file web edition,
+# Builds the macOS disk image, Windows x64 ZIP and single-file web edition,
 # and lets the app run its own smoke test on both systems.
 # Run it from the Actions tab, or push a tag such as v0.1.0: a tag also puts the files
 # into a draft release, to be looked over and published by hand.
@@ -22,15 +22,17 @@ jobs:
           - os: macos-latest
             name: macos
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin
+            build: npx tauri build --target universal-apple-darwin
             bundle: src-tauri/target/universal-apple-darwin/release/bundle/macos/Kozue.app
             app: src-tauri/target/universal-apple-darwin/release/bundle/macos/Kozue.app/Contents/MacOS/kozue
+            artifact: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - os: windows-latest
             name: windows
-            rust-targets: ''
-            args: ''
+            rust-targets: x86_64-pc-windows-msvc
+            build: npm run build:windows
             bundle: ''
-            app: src-tauri/target/release/kozue.exe
+            app: ./Kozue.exe
+            artifact: standalone/Kozue_*_windows_x64.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,30 +49,35 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npx tauri build ${{ matrix.args }}
+      - run: ${{ matrix.build }}
       # Without a signature that covers the whole app, a downloaded copy is refused as "damaged".
       - name: Check the signature
         if: matrix.bundle != ''
         run: codesign --verify --deep --strict --verbose=2 "${{ matrix.bundle }}"
+      - name: Extract the Windows ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-Item '${{ matrix.artifact }}'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath "$env:RUNNER_TEMP/Kozue ZIP"
       # The app edits, saves, loads, draws and exports in the real web view, then quits (src/selftest.ts).
       - name: Smoke test
         shell: bash
+        working-directory: ${{ runner.os == 'Windows' && format('{0}/Kozue ZIP', runner.temp) || github.workspace }}
         timeout-minutes: 5
         run: |
           export KOZUE_SELFTEST="$RUNNER_TEMP/selftest"
           mkdir -p "$KOZUE_SELFTEST"
           code=0
           "${{ matrix.app }}" || code=$?
-          cat "$KOZUE_SELFTEST/report.json" || true
+          cat "$KOZUE_SELFTEST/report.json"
+          node -e 'const report = require(process.argv[1]); if (report.ok !== true) process.exit(1)' "$KOZUE_SELFTEST/report.json"
           exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: kozue-${{ matrix.name }}
           if-no-files-found: error
-          path: |
-            src-tauri/target/**/release/bundle/dmg/*.dmg
-            src-tauri/target/**/release/bundle/nsis/*.exe
-            src-tauri/target/**/release/bundle/msi/*.msi
+          path: ${{ matrix.artifact }}
 
   web:
     runs-on: ubuntu-latest
@@ -103,7 +110,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          find artifacts -type f | sort
+          version="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "Kozue ${GITHUB_REF_NAME#v}" --notes "" \
-            $(find artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' -o -name '*.html' \) | sort)
+            --title "Kozue $version" --notes "" \
+            "artifacts/kozue-macos/Kozue_${version}_universal.dmg" \
+            "artifacts/kozue-windows/Kozue_${version}_windows_x64.zip" \
+            "artifacts/kozue-html/Kozue.html"
