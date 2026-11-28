@@ -89,6 +89,22 @@ export async function runSelfTest(app: App, dir: string): Promise<void> {
     const imported = await importFile('selftest.kozue', back.bytes);
     check('native import', JSON.stringify(imported.root) === JSON.stringify(app.doc.toData().root));
 
+    const coloredChild = root.children[0];
+    app.select([coloredChild]);
+    app.patchStyle({ shape: 'rect', fill: '#197663' });
+    app.select([root]);
+    app.patchStyle({ branchColor: '#164380' });
+    check(
+      'parent color on every main branch',
+      root.children.every((k) => k.edgeColor === '#164380'),
+    );
+    app.patchStyle({ branchMode: 'child' });
+    check('the branch matches its topic', coloredChild.edgeColor === '#197663');
+    app.doc.undo();
+    check('undo restores the fixed connectors', sceneToSvg(app.exportScene()).includes('#164380'));
+    app.doc.undo();
+    app.doc.undo();
+
     // Every export format.
     const t0 = performance.now();
     const png = await sceneToPng(app.exportScene());

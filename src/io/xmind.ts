@@ -188,6 +188,7 @@ const cleanTitle = (s: unknown): string => (typeof s === 'string' ? s.replace(/\
 
 /** Xmind marks a to-do with an extension of this provider. (Read and written on a best-effort basis.) */
 const TASK = 'org.xmind.ui.task';
+const BRANCH_STYLE = 'app.kozue.branchStyle';
 
 /** "(2,4)" → [2, 4]; "master" (the topic itself) and anything else → null. */
 function parseRange(range: unknown): [number, number] | null {
@@ -384,11 +385,17 @@ function fromJsonTopic(raw: unknown, ends: ReadonlySet<string>, isRoot = false):
   if (markers) n.markers = markers;
   const labels = arr(t.labels).filter((l): l is string => typeof l === 'string' && l.trim() !== '');
   if (labels.length) n.labels = labels;
+  let style = styleFrom(obj(obj(t.style).properties));
   for (const ext of arr(t.extensions)) {
-    const status = obj(ext).provider === TASK ? obj(obj(ext).content).status : undefined;
-    if (status === 'done' || status === 'todo') n.todo = status === 'done';
+    const { provider, content } = obj(ext);
+    if (provider === TASK) {
+      const status = obj(content).status;
+      if (status === 'done' || status === 'todo') n.todo = status === 'done';
+    } else if (provider === BRANCH_STYLE) {
+      const { branchColor, branchMode } = obj(content);
+      style = cleanStyle({ ...style, branchColor, branchMode });
+    }
   }
-  const style = styleFrom(obj(obj(t.style).properties));
   if (style) n.style = style;
   const width = cleanWidth(t.customWidth);
   if (width !== undefined) n.width = width;
@@ -645,7 +652,14 @@ function toJsonTopic(n: NodeData, ids: ReadonlyMap<string, string>, target: (ref
   if (n.labels?.length) t.labels = n.labels.slice();
   if (n.todo !== undefined) t.extensions = [{ provider: TASK, content: { status: n.todo ? 'done' : 'todo' } }];
   if (n.structure !== undefined) t.structureClass = STRUCTURES[n.structure];
-  if (n.style) t.style = { id: newId(), properties: styleTo(n.style) };
+  if (n.style) {
+    const properties = styleTo(n.style);
+    if (Object.keys(properties).length) t.style = { id: newId(), properties };
+    const { branchColor, branchMode } = n.style;
+    if (branchColor || branchMode) {
+      t.extensions = [...arr(t.extensions), { provider: BRANCH_STYLE, content: { branchColor, branchMode } }];
+    }
+  }
   if (n.width !== undefined) t.customWidth = n.width;
   if (n.numbering) t.numbering = { numberFormat: NUMBER_CLASSES[n.numbering.format], prependingNumbers: n.numbering.tiered === true };
   if (n.children?.length) {
@@ -721,7 +735,10 @@ function toJsonSheet(
   rootTopic.structureClass = STRUCTURES[doc.layout];
   delete rootTopic.branch;
   if (doc.layout === 'map') {
-    rootTopic.extensions = [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: String(rightCount) }] }];
+    rootTopic.extensions = [
+      ...arr(rootTopic.extensions),
+      { provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: String(rightCount) }] },
+    ];
   }
   const title = doc.name || root.text.split('\n')[0] || fallback;
   const sheet: Json = { id: newId(), class: 'sheet', title, rootTopic, topicPositioning: 'fixed' };

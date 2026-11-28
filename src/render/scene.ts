@@ -7,7 +7,6 @@ import type { MNode, Rel } from '../core/model.ts';
 import { walkVisible } from '../core/model.ts';
 import {
   A_AXIS_H,
-  A_AXIS_V,
   A_DOWN,
   A_SPINE_L,
   A_TREE_DL,
@@ -23,6 +22,7 @@ import {
   isSpine,
   isTree,
   treeTrunk,
+  treeIndent,
 } from '../core/structures.ts';
 import type { Font, Theme } from '../core/themes.ts';
 import {
@@ -120,32 +120,38 @@ function collect(n: MNode, o: SceneOpts, dim: boolean): void {
   if (!n.folded && n.children.length) {
     const a = n.cdir;
     if (isAxis(a) || isSpine(a)) spines.push(n);
-    else if (n.lv === 0 && isSide(a) && isLogic(n.children[0].pk)) stems.push(n);
+    else if (n.lv === 0 && isSide(a) && isLogic(n.children[0].pk) && n.style?.branchMode !== 'child') stems.push(n);
     for (const k of n.children) collect(k, o, dim);
   }
 }
 
-/** The y at which the outline of `n` passes world x, on its lower (`below`) or upper side. */
-function outlineY(n: MNode, x: number, below: boolean): number {
-  const s = below ? 1 : -1;
-  const hw = n.w / 2;
-  const hh = n.h / 2;
-  const cy = n.ay + hh;
-  const dx = Math.min(hw, Math.abs(x - (n.ax + hw)));
+/** Distance to the outline at an offset along the other axis. */
+function outlineExtent(n: MNode, along: number, across: number, offset: number): number {
+  const d = Math.min(along, Math.abs(offset));
   switch (n.shp) {
     case 'ellipse':
-      return cy + s * hh * Math.sqrt(1 - (dx / hw) ** 2);
+      return across * Math.sqrt(1 - (d / along) ** 2);
     case 'diamond':
-      return cy + s * hh * (1 - dx / hw);
+      return across * (1 - d / along);
     case 'rounded':
     case 'pill': {
-      const r = Math.min(n.rad, hw, hh);
-      const inset = hw - dx; // distance from the nearer side
-      return inset >= r ? cy + s * hh : cy + s * (hh - r + Math.sqrt(r * r - (r - inset) ** 2));
+      const r = Math.min(n.rad, along, across);
+      const inset = along - d;
+      return inset >= r ? across : across - r + Math.sqrt(r * r - (r - inset) ** 2);
     }
     default:
-      return cy + s * hh;
+      return across;
   }
+}
+
+function outlineY(n: MNode, x: number, below: boolean): number {
+  const extent = outlineExtent(n, n.w / 2, n.h / 2, x - (n.ax + n.w / 2));
+  return n.ay + n.h / 2 + (below ? extent : -extent);
+}
+
+function outlineX(n: MNode, y: number, right: boolean): number {
+  const extent = outlineExtent(n, n.h / 2, n.w / 2, y - (n.ay + n.h / 2));
+  return n.ax + n.w / 2 + (right ? extent : -extent);
 }
 
 /** Appends the outline of `n`, `g` units larger all around, to the current path. */
@@ -257,12 +263,23 @@ function taperPath(p: Painter, x0: number, y0: number, cx: number, cy: number, x
   p.closePath();
 }
 
+/** Evenly spaced ports, in sibling order, when the children have individual lines. */
+const portFraction = (n: MNode): number => (n.idx + 1) / (n.parent!.children.length + 1);
+
 /** Org chart: out of the parent, across, into the child — rounded where the line turns into the child. */
 function rowEdge(p: Painter, q: MNode, n: MNode, s: number): void {
-  const x0 = q.ax + q.w / 2;
-  const y0 = s > 0 ? q.ay + q.h : q.ay;
   const x1 = n.ax + n.w / 2;
   const y1 = s > 0 ? n.ay : n.ay + n.h;
+  if (q.style?.branchMode === 'child') {
+    const x0 = q.ax + q.w * (0.15 + 0.7 * portFraction(n));
+    const y0 = outlineY(q, x0, s > 0);
+    const mid = (y0 + y1) / 2;
+    p.moveTo(x0, y0);
+    p.cubicTo(x0, mid, x1, mid, x1, y1);
+    return;
+  }
+  const x0 = q.ax + q.w / 2;
+  const y0 = s > 0 ? q.ay + q.h : q.ay;
   p.moveTo(x0, y0);
   if (Math.abs(x1 - x0) < 0.5) {
     p.lineTo(x1, y1);
@@ -281,14 +298,21 @@ function rowEdge(p: Painter, q: MNode, n: MNode, s: number): void {
 /** Tree list: down (or up) the parent's trunk, then across to the child. */
 function treeEdge(p: Painter, q: MNode, n: MNode): void {
   const sx = n.dir > 0 ? 1 : -1;
-  const [tx, ty] = childAnchor(q);
+  let [tx, ty] = childAnchor(q);
+  const separate = q.style?.branchMode === 'child';
+  if (separate) {
+    // The farthest child takes the outermost lane, clear of every intervening row.
+    const inset = (1 - portFraction(n)) * Math.min(q.w * 0.7, treeIndent(q.lv, q.ul) - 4);
+    tx = sx > 0 ? q.ax + inset : q.ax + q.w - inset;
+    ty = outlineY(q, tx, q.ul || n.dir === A_TREE_DR || n.dir === A_TREE_DL);
+  }
   const x1 = sx > 0 ? n.ax : n.ax + n.w;
   const y1 = attachY(n);
   const sy = y1 >= ty ? 1 : -1;
   const r = Math.min(6, Math.abs(x1 - tx), Math.abs(y1 - ty));
   // Each child only draws its own stretch of the shared trunk, from the sibling
   // before it, so differently colored branches do not paint over one another.
-  let i = n.idx - 1;
+  let i = separate ? -1 : n.idx - 1;
   while (i >= 0 && q.children[i].sumN > 0) i--; // a summary topic is not on the trunk
   let from = ty;
   if (i >= 0) {
@@ -303,10 +327,15 @@ function treeEdge(p: Painter, q: MNode, n: MNode): void {
 }
 
 /** Fishbone: the slanted bone from the spine (at height `spine`) up or down to a main topic. */
-function boneLine(p: Painter, n: MNode, spine: number): void {
+function boneLine(p: Painter, n: MNode, spine: number, head?: MNode): void {
   const [x, y] = boneAnchor(n);
   const s = n.dir === A_SPINE_L ? 1 : -1;
-  p.moveTo(x + s * Math.abs(spine - y) * BONE_COT, spine);
+  if (head?.style?.branchMode === 'child') {
+    // Give each bone its own run beside the spine, from the head to its junction.
+    const lane = spine + Math.sign(y - spine) * Math.min(12, head.h * 0.32) * (1 - portFraction(n));
+    p.moveTo(outlineX(head, lane, s < 0), lane);
+    p.lineTo(x + s * Math.abs(lane - y) * BONE_COT, lane);
+  } else p.moveTo(x + s * Math.abs(spine - y) * BONE_COT, spine);
   p.lineTo(x, y);
 }
 
@@ -316,12 +345,53 @@ function ribEdge(p: Painter, q: MNode, n: MNode): void {
   const s = q.dir === A_SPINE_L ? 1 : -1;
   const y = attachY(n);
   const left = q.dir !== A_SPINE_L; // the rib grows to the right, so the bone is on its left
-  p.moveTo(bx + s * Math.abs(by - y) * BONE_COT, y);
+  const junction = bx + s * Math.abs(by - y) * BONE_COT;
+  const separate = q.style?.branchMode === 'child';
+  if (separate || q.edgeColor !== n.edgeColor) {
+    // When the bone has another color, the ribs need their own line back to their parent.
+    const rank = aboveSpine(q) ? 1 - portFraction(n) : portFraction(n);
+    const offset = -s * (separate ? 2 + 8 * rank : 6);
+    p.moveTo(bx + offset, outlineY(q, bx + offset, aboveSpine(q)));
+    p.lineTo(junction + offset, y);
+  } else p.moveTo(junction, y);
   p.lineTo(left ? (n.ul ? n.ax + n.w : n.ax) : n.ul ? n.ax : n.ax + n.w, y);
 }
 
 /** Radius of the corner where an elbow connector turns towards its topic. */
 const elbowR = (dy: number, dx: number, max = 8): number => Math.min(max, Math.abs(dy), Math.abs(dx));
+
+/** Side-by-side child colors depart separately so one line never repaints another's stem. */
+function separateSideEdge(p: Painter, q: MNode, n: MNode, o: SceneOpts): void {
+  const d = n.dir;
+  const f = portFraction(n);
+  const x1 = d > 0 ? n.ax : n.ax + n.w;
+  const y1 = attachY(n);
+  const side = d > 0 ? q.ax + q.w : q.ax;
+  const y0 = q.ul ? attachY(q) : q.ay + q.h * (0.15 + 0.7 * f);
+  const x0 = q.ul ? side : outlineX(q, y0, d > 0);
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const taper = q.lv === 0 && n.pk === 'map' && o.theme.taper;
+  if (taper) {
+    taperPath(p, x0, y0, x0 + dx * 0.4, y1, x1, y1, TAPER_FROM * ls, TAPER_TO * ls);
+    return;
+  }
+  p.moveTo(x0, y0);
+  if (o.theme.edge === 'straight' || Math.abs(dy) < 0.5) p.lineTo(x1, y1);
+  else if (!q.ul && (isLogic(n.pk) || n.pk === 'brace' || o.theme.edge === 'elbow')) {
+    // Longer arms turn first. Each upright stays clear of the shorter arms beside it.
+    const rank = dy < 0 ? f : 1 - f;
+    const jx = side + d * Math.min(Math.abs(x1 - side), LOGIC_STEM) * (0.35 + 0.65 * rank);
+    const r = elbowR(dy / 2, Math.min(Math.abs(jx - x0), Math.abs(x1 - jx)), o.theme.corner);
+    const sy = Math.sign(dy);
+    p.lineTo(jx - d * r, y0);
+    p.quadTo(jx, y0, jx, y0 + sy * r);
+    p.lineTo(jx, y1 - sy * r);
+    p.quadTo(jx, y1, jx + d * r, y1);
+    p.lineTo(x1, y1);
+  } else p.cubicTo(x0 + dx * 0.4, y0 + dy * 0.2, x0 + dx * 0.55, y1, x1, y1);
+  if (n.ul && edgeUnderlines(n)) p.lineTo(d > 0 ? n.ax + n.w : n.ax, y1);
+}
 
 /** Mind map / logic chart: beside the parent. */
 function sideEdge(p: Painter, q: MNode, n: MNode, o: SceneOpts): void {
@@ -480,6 +550,10 @@ function bracketPath(p: Painter, s: MNode): void {
 /** Appends the connector from `n.parent` to `n` (plus `n`'s underline) to the current path. */
 function edgePath(p: Painter, n: MNode, o: SceneOpts): void {
   const q = n.parent!;
+  if (isSide(n.dir) && q.style?.branchMode === 'child') {
+    separateSideEdge(p, q, n, o);
+    return;
+  }
   if (n.pk === 'brace') {
     bracePath(p, q);
     return;
@@ -487,7 +561,7 @@ function edgePath(p: Painter, n: MNode, o: SceneOpts): void {
   const d = n.dir;
   if (d === A_DOWN || d === A_UP) rowEdge(p, q, n, d === A_DOWN ? 1 : -1);
   else if (isTree(d)) treeEdge(p, q, n);
-  else if (isSpine(d)) boneLine(p, n, q.ay + q.h / 2);
+  else if (isSpine(d)) boneLine(p, n, q.ay + q.h / 2, q);
   else if (isRibs(d)) ribEdge(p, q, n);
   else if (isSide(d)) sideEdge(p, q, n, o);
 }
@@ -537,7 +611,7 @@ function drawEdges(p: Painter, o: SceneOpts): void {
     for (const n of list) {
       const cls = edgeClass(n, o);
       if (cls < 0) continue;
-      const brace = n.pk === 'brace';
+      const brace = n.pk === 'brace' && n.parent!.style?.branchMode !== 'child';
       if (brace) {
         // One brace per parent, drawn when its first visible child comes by.
         const q = n.parent!;
@@ -548,7 +622,7 @@ function drawEdges(p: Painter, o: SceneOpts): void {
         loose.push(n);
         continue;
       }
-      const color = brace && n.depth === 1 ? o.theme.root.fill : n.branch;
+      const color = n.edgeColor;
       const key = color + cls + (n.fade ? 'f' : '');
       let b = buckets.get(key);
       if (!b) buckets.set(key, (b = { color, cls, fade: n.fade, nodes: [] }));
@@ -565,7 +639,7 @@ function drawEdges(p: Painter, o: SceneOpts): void {
   }
   for (const n of loose) {
     const cls = edgeClass(n, o);
-    const color = n.pk === 'brace' && n.depth === 1 ? o.theme.root.fill : n.branch;
+    const color = n.edgeColor;
     p.beginPath();
     edgePath(p, n, o);
     if (cls === 0) p.fill(color, alphaOf(n));
@@ -574,37 +648,43 @@ function drawEdges(p: Painter, o: SceneOpts): void {
   for (const s of sums) {
     p.beginPath();
     bracketPath(p, s);
-    p.stroke(s.branch, (W_SUB + 0.2) * ls, alphaOf(s));
+    p.stroke(s.edgeColor, (W_SUB + 0.2) * ls, alphaOf(s));
   }
 }
 
 /** The axis of a timeline or the spine of a fishbone that starts at `n`. */
-function drawBackbone(p: Painter, n: MNode, o: SceneOpts): void {
+function drawBackbone(p: Painter, n: MNode): void {
   const kids = n.children;
   const c = n.cdir;
   const a = alphaOf(n);
-  const color = n.lv === 0 ? o.theme.root.fill : n.branch;
+  let color = n.outgoingColor;
+  const width = (n.lv === 0 ? W_SPINE : W_MAIN + 0.4) * ls;
   const cx = n.ax + n.w / 2;
   const cy = n.ay + n.h / 2;
   p.beginPath();
-  if (c === A_AXIS_V) {
-    let end = n.ay + n.h;
-    for (const k of kids) end = Math.max(end, k.ay + k.h);
+  if (isAxis(c)) {
+    const horizontal = c === A_AXIS_H;
+    let start = horizontal ? n.ax + n.w : n.ay + n.h;
+    let end = start;
+    for (const k of kids) {
+      end = Math.max(end, horizontal ? k.ax + k.w : k.ay + k.h);
+      if (n.style?.branchMode !== 'child') continue;
+      // Each interval changes color under the milestone at its end.
+      const mid = horizontal ? k.ax + k.w / 2 : k.ay + k.h / 2;
+      p.beginPath();
+      p.moveTo(horizontal ? start : cx, horizontal ? cy : start);
+      p.lineTo(horizontal ? mid : cx, horizontal ? cy : mid);
+      color = k.edgeColor;
+      p.stroke(color, width, alphaOf(k));
+      start = mid;
+    }
     end += AXIS_END - 14;
-    p.moveTo(cx, n.ay + n.h);
-    p.lineTo(cx, end);
-    p.moveTo(cx - 6, end - 8);
-    p.lineTo(cx, end);
-    p.lineTo(cx + 6, end - 8);
-  } else if (c === A_AXIS_H) {
-    let end = n.ax + n.w;
-    for (const k of kids) end = Math.max(end, k.ax + k.w);
-    end += AXIS_END - 14;
-    p.moveTo(n.ax + n.w, cy);
-    p.lineTo(end, cy);
-    p.moveTo(end - 8, cy - 6);
-    p.lineTo(end, cy);
-    p.lineTo(end - 8, cy + 6);
+    p.beginPath();
+    p.moveTo(horizontal ? start : cx, horizontal ? cy : start);
+    p.lineTo(horizontal ? end : cx, horizontal ? cy : end);
+    p.moveTo(horizontal ? end - 8 : cx - 6, horizontal ? cy - 6 : end - 8);
+    p.lineTo(horizontal ? end : cx, horizontal ? cy : end);
+    p.lineTo(horizontal ? end - 8 : cx + 6, horizontal ? cy + 6 : end - 8);
   } else {
     // The spine runs past the last group of bones and ends in a small tail fin.
     const s = c === A_SPINE_L ? -1 : 1;
@@ -617,7 +697,7 @@ function drawBackbone(p: Painter, n: MNode, o: SceneOpts): void {
     p.lineTo(end, cy);
     p.lineTo(end + s * 9, cy + 9);
   }
-  p.stroke(color, (n.lv === 0 ? W_SPINE : W_MAIN + 0.4) * ls, a);
+  p.stroke(color, width, a);
 }
 
 /** Logic chart: the straight line out of the central topic and the upright that the branches part from. */
@@ -644,7 +724,7 @@ function drawStem(p: Painter, q: MNode, o: SceneOpts): void {
     p.moveTo(jx, top);
     p.lineTo(jx, bottom);
   }
-  p.stroke(o.theme.root.fill, W_ROOT * ls, alphaOf(q));
+  p.stroke(q.outgoingColor, W_ROOT * ls, alphaOf(q));
 }
 
 /** What a branch shown on its own keeps of the connector that normally reaches it. */
@@ -653,7 +733,7 @@ function drawLoneRoot(p: Painter, r: MNode): void {
   if (!r.parent || !(isRibs(r.cdir) && isSpine(r.dir))) return;
   p.beginPath();
   boneLine(p, r, r.ay + r.h / 2 - r.ry);
-  p.stroke(r.branch, W_ROOT * ls, alphaOf(r));
+  p.stroke(r.edgeColor, W_ROOT * ls, alphaOf(r));
 }
 
 // --------------------------------------------------------------- boundaries
@@ -834,7 +914,7 @@ function drawBody(p: Painter, n: MNode, o: SceneOpts): void {
       p.beginPath();
       p.moveTo(x, y + n.h);
       p.lineTo(x + n.w, y + n.h);
-      p.stroke(n.branch, underlineWidth(n), a);
+      p.stroke(n.edgeColor, underlineWidth(n), a);
     }
   }
   if (n === o.editing) return;
@@ -953,12 +1033,12 @@ function drawDecor(p: Painter, n: MNode, o: SceneOpts): void {
       p.beginPath();
       p.moveTo(sx, sy);
       p.lineTo(sx + (tx - sx) * k, sy + (ty - sy) * k);
-      p.stroke(n.branch, W_SUB * ls, a);
+      p.stroke(n.outgoingColor, W_SUB * ls, a);
     }
     p.beginPath();
     circle(p, tx, ty, TOGGLE_R);
     p.fill(o.theme.bg, a);
-    p.stroke(n.branch, 1.5, a);
+    p.stroke(n.outgoingColor, 1.5, a);
     if (o.zoom * BADGE_FONT.size >= LOD_PX) {
       const label = n.hidden > 99 ? '99+' : String(n.hidden);
       p.text(label, tx, ty + (label.length > 2 ? 2.7 : 3.4), label.length > 2 ? BADGE_FONT_S : BADGE_FONT, o.theme.text, 'center', a);
@@ -985,7 +1065,7 @@ export function drawScene(p: Painter, root: MNode, o: SceneOpts): void {
   collect(root, o, false);
 
   drawFrames(p, o);
-  for (const n of spines) drawBackbone(p, n, o);
+  for (const n of spines) drawBackbone(p, n);
   for (const n of stems) drawStem(p, n, o);
   drawLoneRoot(p, root);
   drawEdges(p, o);

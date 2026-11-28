@@ -61,6 +61,7 @@ import {
   TODO_STEP,
   fontIn,
   lineHeightOf,
+  nodeStyle,
   resolveColor,
   topicFont,
 } from './themes.ts';
@@ -298,6 +299,12 @@ function prepare(n: MNode, depth: number, rdepth: number, kind: LayoutKind, dir:
   n.ul = ul;
   n.shp = !box ? (ul ? 'underline' : 'none') : shape !== undefined && shape !== 'underline' && shape !== 'none' ? shape : 'rounded';
   n.branch = branch;
+  n.edgeColor = n.parent?.outgoingColor ?? branch;
+  if (n.parent?.style?.branchMode === 'child') {
+    const body = nodeStyle(c.theme, lv, branch, box, st);
+    // An unfilled outline is painted with the canvas color to mask lines behind the topic.
+    n.edgeColor = body.fill && (body.fill !== c.theme.bg || st?.fill === body.fill) ? body.fill : (body.stroke ?? branch);
+  }
   n.fresh = n.stamp !== c.stamp - 1;
   n.stamp = c.stamp;
   const editing = c.editing !== null && c.editing.node === n;
@@ -743,6 +750,8 @@ export function layoutDoc(doc: Doc, o: LayoutOpts, from: MNode = doc.root): Layo
   for (let i = 1; i < path.length; i++) {
     const q = path[i - 1];
     const n = path[i];
+    // A focused branch still takes its incoming line color from its real parent.
+    q.branch = branch;
     if (q.numbering && n.sum === undefined) {
       const before = q.children.slice(0, q.children.indexOf(n)).filter((k) => k.sum === undefined).length;
       num = numberLabel(before + 1, q.numbering, num);

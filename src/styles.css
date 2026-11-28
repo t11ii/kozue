@@ -1271,6 +1271,36 @@ html.presenting .present-hud:hover {
   background: var(--field);
 }
 
+.branch-options {
+  margin: 13px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.branch-options legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--muted);
+}
+
+#panel .branch-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  margin: 0;
+  color: var(--fg);
+}
+
+.branch-options input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.branch-options .well:disabled {
+  opacity: 0.4;
+}
+
 .well:hover {
   background: var(--press);
 }

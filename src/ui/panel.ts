@@ -1063,6 +1063,30 @@ export class Panel {
       ),
     );
 
+    // Each selected topic owns the connectors to its children, including the central topic.
+    const branchWell = this.well(this.styleWells, {
+      value: () => common(sel().map((n) => n.style?.branchColor)),
+      pick: (color, live) => app.patchStyle({ branchColor: color }, live),
+    });
+    branchWell.dataset.branchColor = '';
+    branchWell.setAttribute('aria-label', t('outgoingBranches'));
+    const modeChoice = (mode: 'parent' | 'child', label: MsgKey): HTMLLabelElement => {
+      const radio = h('input', { type: 'radio', name: 'outgoing-branch-mode', value: mode });
+      radio.addEventListener('change', () => {
+        if (radio.checked) app.patchStyle({ branchMode: mode === 'child' ? 'child' : null });
+      });
+      return h('label', null, radio, t(label));
+    };
+    box.append(
+      h(
+        'fieldset',
+        { class: 'branch-options' },
+        h('legend', null, t('outgoingBranches')),
+        h('div', { class: 'btn-row' }, modeChoice('parent', 'setOnParent'), branchWell),
+        modeChoice('child', 'matchChild'),
+      ),
+    );
+
     // Text: weight, slant, strikethrough and size
     const size = (this.sizeValue = h('button', { class: 'size-value', 'data-tip': t('reset'), 'aria-label': t('fontSize') }));
     keepFocus(size);
@@ -1176,6 +1200,12 @@ export class Panel {
     const box = this.styleBox;
     this.syncWells(this.styleWells);
     if (!sel.length) return;
+    const mode = common(sel.map((n) => n.style?.branchMode ?? 'parent'));
+    box.querySelectorAll<HTMLInputElement>('input[name="outgoing-branch-mode"]').forEach((radio) => {
+      radio.checked = radio.value === mode;
+    });
+    const branchWell = box.querySelector<HTMLButtonElement>('[data-branch-color]');
+    if (branchWell) branchWell.disabled = mode !== 'parent';
     box.querySelectorAll<HTMLElement>('[data-quick]').forEach((b) => {
       const kind = b.dataset.quick;
       if (kind === 'reset') (b as HTMLButtonElement).disabled = sel.every((n) => n.style === undefined);

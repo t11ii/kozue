@@ -469,6 +469,100 @@ test('relationship ends and tree trunks meet round shapes on their outline', () 
   assert.deepEqual([x, y], [box.ax + box.w, box.ay + box.h / 2]);
 });
 
+test('a parent owns its outgoing color, including shared stems, without recoloring its children', () => {
+  for (const layout of LAYOUT_KINDS) {
+    const doc = makeDoc(
+      S('Root', { branchColor: '#164380' }, S('A', { fill: '#227766', branchColor: '#842227' }, T('a')), S('B', { fill: '#995500' })),
+      layout,
+    );
+    const svg = svgOf(doc);
+    assert.ok(svg.includes('stroke="#164380"') || svg.includes('fill="#164380"'), layout + ': parent connectors');
+    assert.ok(svg.includes('stroke="#842227"'), layout + ': nested parent');
+    assert.ok(svg.includes('fill="#227766"') && svg.includes('fill="#995500"'), layout + ': topic fills');
+    if (layout === 'logic') {
+      const rootLines = svg.split('\n').filter((line) => line.includes('stroke-width="2.8"'));
+      assert.ok(rootLines.length >= 2 && rootLines.every((line) => line.includes('stroke="#164380"')), 'the shared stem and arms');
+    }
+  }
+});
+
+test('matching children gives each visible topic its own continuous connector', () => {
+  for (const layout of LAYOUT_KINDS) {
+    const root = S(
+      'Root',
+      { branchMode: 'child', branchColor: '#aa0055' },
+      S('A', { fill: '#227766' }),
+      S('B', { fill: 'none', border: '#995500' }),
+      S('C', { fill: '#665599' }),
+    );
+    const doc = makeDoc(root, layout);
+    const svg = svgOf(doc);
+    const paths = svg.split('\n').filter((line) => line.startsWith('<path') && !line.includes('stroke-width="1.6"'));
+    for (const color of ['#227766', '#995500', '#665599']) {
+      assert.ok(
+        paths.some(
+          (line) =>
+            line.includes('stroke="' + color + '"') || (layout === 'map' && line.includes('fill="' + color + '"') && line.includes('Q')),
+        ),
+        layout + ': connector for ' + color,
+      );
+    }
+    assert.ok(!svg.includes('#aa0055'), layout + ': the saved fixed color is inactive');
+    if (layout === 'logic' || layout === 'logic-left' || layout === 'org' || layout === 'tree' || layout === 'brace') {
+      const lines = paths.filter((line) => line.includes('stroke-width="2.8"'));
+      const starts = lines.map((line) => /d="M([^A-Z"]+)/.exec(line)![1]);
+      assert.equal(lines.length, 3, layout + ': three independent lines');
+      assert.equal(new Set(starts).size, 3, layout + ': distinct starting points on the parent');
+    }
+  }
+});
+
+test('individual lines start on a rounded parent and keep distinct lanes in an uneven logic chart', () => {
+  const kids = Array.from({ length: 4 }, (_, i) =>
+    S(
+      'child ' + i,
+      { fill: ['#227766', '#995500', '#665599', '#116699'][i] },
+      ...(i === 3 ? Array.from({ length: 18 }, (_, j) => T('sub ' + j)) : []),
+    ),
+  );
+  const doc = makeDoc(S('Root', { shape: 'pill', branchMode: 'child' }, ...kids), 'logic');
+  const root = doc.root;
+  const svg = svgOf(doc);
+  const lanesAbove = new Set<number>();
+  for (const child of root.children) {
+    const path = svg
+      .split('\n')
+      .find((line) => line.includes('stroke="' + child.style!.fill + '"') && line.includes('stroke-width="2.8"'))!;
+    const start = /d="M([\d.-]+) ([\d.-]+)/.exec(path)!;
+    const radius = root.h / 2;
+    const endCapX = root.ax + root.w - radius;
+    const endCapY = root.ay + radius;
+    assert.ok(
+      Math.abs(Math.hypot(Number(start[1]) - endCapX, Number(start[2]) - endCapY) - radius) < 0.02,
+      'the line meets the curved outline',
+    );
+    if (child.ay + child.h / 2 < Number(start[2])) {
+      const corner = /Q([\d.-]+) /.exec(path)!;
+      const lane = Number(corner[1]);
+      assert.ok(!lanesAbove.has(lane), 'two different colors must not share the same upright');
+      lanesAbove.add(lane);
+    }
+  }
+  assert.equal(lanesAbove.size, 3, 'three children lie above the middle of this parent');
+});
+
+test('the two branch settings survive saving, switching mode, pasting and undo', () => {
+  const doc = makeDoc(S('Root', { branchColor: '#AB326F', branchMode: 'child' }, T('A')));
+  const saved = Doc.fromData(JSON.parse(serializeNative(doc.toData())), DEFAULT_THEME, 7);
+  assert.deepEqual(saved.root.style, { branchColor: '#ab326f', branchMode: 'child' });
+  assert.deepEqual(cloneForPaste(saved.root).style, saved.root.style);
+  saved.run('Use parent color', () => saved.set(saved.root, 'style', { branchColor: saved.root.style!.branchColor }));
+  assert.ok(svgOf(saved).includes('fill="#ab326f"'));
+  saved.undo();
+  assert.ok(!svgOf(saved).includes('#ab326f'));
+  assert.equal(cleanStyle({ branchMode: 'bogus', branchColor: 'bad' }), undefined);
+});
+
 test('the drawing shows shapes, own colors, slanted and struck-through text, and the map typeface', () => {
   const doc = makeDoc(
     T(
@@ -508,6 +602,19 @@ test('the drawing shows shapes, own colors, slanted and struck-through text, and
 });
 
 // ---------------------------------------------------------------------- xmind
+
+test('a Kozue Xmind round trip keeps the branch controls on their parents', async () => {
+  for (const layout of ['map', 'logic'] as const) {
+    const doc = makeDoc(
+      S('R', { branchColor: '#123456', branchMode: 'child' }, { text: 'A', todo: false, style: { branchColor: '#227766' } }, T('B')),
+      layout,
+    );
+    const back = await parseXmind(await toXmind(doc.toData(), 'test'));
+    assert.deepEqual(back.root.style, { branchColor: '#123456', branchMode: 'child' });
+    assert.deepEqual(back.root.children![0].style, { branchColor: '#227766' });
+    assert.equal(back.root.children![0].todo, false);
+  }
+});
 
 test('Xmind export and import keep styles, widths and the background', async () => {
   const data: DocData = {

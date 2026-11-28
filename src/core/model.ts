@@ -37,6 +37,10 @@ export interface TopicStyle {
   border?: string;
   /** Color of the text (`#rrggbb`). */
   color?: string;
+  /** Color of the connectors leaving this topic. Defaults to its branch accent. */
+  branchColor?: string;
+  /** Match each child's visible color. Omitting the mode uses the parent's chosen color. */
+  branchMode?: 'child';
   /** Heavier (true) or lighter (false) than topics of this level normally are. */
   bold?: boolean;
   italic?: boolean;
@@ -199,7 +203,8 @@ export class MNode {
   cover: MNode | null = null; // the summary topic that brackets this node
   idx = 0; // position among its siblings
   num = ''; // its number among its siblings, as shown ("2." or "1.2"); empty when they are not numbered
-  branch = ''; // resolved branch color
+  branch = ''; // topic accent, shared by the theme's topic, boundary and label styles
+  edgeColor = ''; // color of the connector reaching this topic
   x = 0; // target position (top-left, world space)
   y = 0;
   rx = 0; // offset of this node's center from its parent's center
@@ -235,6 +240,11 @@ export class MNode {
 
   get folded(): boolean {
     return this.collapsed && this.parent !== null && this.children.length > 0;
+  }
+
+  /** The common stroke for outgoing branches, or the structural axis in child-color mode. */
+  get outgoingColor(): string {
+    return this.style?.branchMode === 'child' ? this.branch : (this.style?.branchColor ?? this.branch);
   }
 }
 
@@ -727,6 +737,9 @@ export function cleanStyle(raw: unknown): TopicStyle | undefined {
   if (border !== undefined) s.border = border;
   const color = hex(r.color);
   if (color !== undefined) s.color = color;
+  const branchColor = hex(r.branchColor);
+  if (branchColor !== undefined) s.branchColor = branchColor;
+  if (r.branchMode === 'child') s.branchMode = 'child';
   if (typeof r.bold === 'boolean') s.bold = r.bold;
   if (r.italic === true) s.italic = true;
   if (r.strike === true) s.strike = true;

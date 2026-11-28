@@ -1040,12 +1040,12 @@ export class App {
     p.beginPath();
     circle(p, tx, ty, TOGGLE_R - 1);
     p.fill(this.theme.bg);
-    if (hot) p.fill(n.branch, 0.18);
-    p.stroke(n.branch, 1.5);
+    if (hot) p.fill(n.outgoingColor, 0.18);
+    p.stroke(n.outgoingColor, 1.5);
     p.beginPath();
     p.moveTo(tx - 3.2, ty);
     p.lineTo(tx + 3.2, ty);
-    p.stroke(n.branch, 1.6);
+    p.stroke(n.outgoingColor, 1.6);
   }
 
   private drawOverlays(p: Painter, o: SceneOpts): void {
