@@ -71,6 +71,8 @@ export interface MapStyle {
   line?: number;
   /** Typeface of all text on the map. */
   font?: FontKind;
+  /** Shorter connections between columns of a logic chart. Omitted uses standard spacing. */
+  logicSpacing?: 'moderate' | 'compact';
 }
 
 /** Plain, serializable form of a topic. */
@@ -541,7 +543,7 @@ export class Doc {
     else this.layout = value as LayoutKind;
   }
 
-  /** Replaces the map's own settings (background, line thickness, typeface). */
+  /** Replaces the sheet's map settings. */
   setStyle(next: MapStyle): void {
     const from = this.style;
     const to = cleanMapStyle(next);
@@ -828,6 +830,7 @@ export function cleanMapStyle(raw: unknown): MapStyle {
   }
   // "sans" is worth keeping: a theme may come with another typeface.
   if (FONT_KINDS.includes(r.font as FontKind)) s.font = r.font as FontKind;
+  if (r.logicSpacing === 'moderate' || r.logicSpacing === 'compact') s.logicSpacing = r.logicSpacing;
   return s;
 }
 

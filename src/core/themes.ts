@@ -101,6 +101,16 @@ export const FRAME_FONT = font(11.5, 600);
 export const SUM_GAP = 30;
 /** Logic chart: length of the straight line that leaves the central topic before the branches part. */
 export const LOGIC_STEM = 24;
+interface LogicSpacing {
+  /** Space between the root, main and subsequent columns. */
+  gaps: readonly [number, number, number];
+  /** Distance from the root to the upright shared by its children. */
+  stem: number;
+}
+const LOGIC_SPACING: Record<NonNullable<MapStyle['logicSpacing']>, LogicSpacing> = {
+  moderate: { gaps: [48, 32, 28], stem: 20 },
+  compact: { gaps: [32, 26, 26], stem: 16 },
+};
 /** Relationship lines. */
 export const REL_FONT = font(12, 500);
 
@@ -133,6 +143,7 @@ export interface Theme {
   typeface?: FontKind;
   /** Set by the map's own settings: thickness of the branch lines, 1 = as designed. */
   lineScale?: number;
+  logicSpacing?: LogicSpacing;
 }
 
 export const THEMES: readonly Theme[] = [
@@ -489,9 +500,10 @@ export const inkOn = (fill: string): string => (luminance(fill) > 0.45 ? '#1b1d2
  * and typeface. Without such settings this is the theme itself.
  */
 export function themeWith(base: Theme, s: MapStyle): Theme {
-  if (s.background === undefined && s.line === undefined && s.font === undefined) return base;
+  if (s.background === undefined && s.line === undefined && s.font === undefined && s.logicSpacing === undefined) return base;
   const t: Theme = { ...base };
   if (s.line !== undefined) t.lineScale = s.line;
+  if (s.logicSpacing !== undefined) t.logicSpacing = LOGIC_SPACING[s.logicSpacing];
   // A typeface chosen for the map wins over the one the theme comes with.
   if (s.font !== undefined) t.typeface = s.font;
   const bg = s.background;

@@ -456,7 +456,7 @@ const attachOffset = (n: MNode): number => (n.ul ? n.h / 2 : 0);
  * A summary topic goes beside the topics it sums up, which make room for it if it is taller.
  * @param level a line that would leave `n` almost straight is made straight (logic chart)
  */
-function arrangeSide(n: MNode, kids: readonly MNode[], s: number, level: boolean): void {
+function arrangeSide(n: MNode, kids: readonly MNode[], s: number, level: boolean, spacing?: Theme['logicSpacing']): void {
   let cur = 0;
   let prev: MNode | null = null;
   const reg: MNode[] = [];
@@ -493,7 +493,8 @@ function arrangeSide(n: MNode, kids: readonly MNode[], s: number, level: boolean
     if (Math.abs(off) < LEVEL_SNAP) mid += off;
   }
   // A tall fan out of the root needs more room to bend gracefully.
-  const gap = n.lv === 0 ? HGAP[0] + Math.min(46, Math.max(0, cur - 160) * 0.07) : HGAP[n.lv];
+  const standardGap = n.lv === 0 ? HGAP[0] + Math.min(46, Math.max(0, cur - 160) * 0.07) : HGAP[n.lv];
+  const gap = level && spacing ? spacing.gaps[n.lv] : standardGap;
   for (const k of reg) {
     k.ry -= mid;
     k.rx = s * (n.w / 2 + gap + (k.col?.parentExtent ?? nearX(k, s)));
@@ -746,7 +747,7 @@ function arrange(n: MNode, c: Ctx): void {
     switch (n.cdir) {
       case A_RIGHT:
       case A_LEFT:
-        arrangeSide(n, kids, n.cdir, isLogic(kids[0].pk));
+        arrangeSide(n, kids, n.cdir, isLogic(kids[0].pk), c.theme.logicSpacing);
         break;
       case A_BOTH:
         arrangeSide(

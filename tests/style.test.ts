@@ -81,6 +81,72 @@ function svgOf(doc: Doc, theme: Theme = themeWith(themeById(doc.theme), doc.styl
 
 // ---------------------------------------------------------------------- model
 
+test('logic spacing is stored on the sheet and returns to the original geometry setting on undo', () => {
+  const doc = makeDoc(T('Root', T('A')), 'logic');
+  for (const logicSpacing of ['moderate', 'compact'] as const) {
+    doc.run('Spacing', () => doc.setStyle({ logicSpacing }));
+    const saved = JSON.parse(serializeNative(doc.toData()));
+    assert.deepEqual(Doc.fromData(saved, DEFAULT_THEME, 7).style, { logicSpacing });
+    doc.undo();
+    assert.equal(doc.toData().style, undefined);
+    doc.redo();
+    assert.deepEqual(doc.style, { logicSpacing });
+    doc.run('Standard', () => doc.setStyle({}));
+  }
+  assert.deepEqual(cleanMapStyle({ logicSpacing: 'other', font: 'serif' }), { font: 'serif' });
+});
+
+test('shorter logic branches keep topic sizes, vertical positions and space for the fold controls in both directions', () => {
+  for (const layout of ['logic', 'logic-left'] as const) {
+    const doc = makeDoc(T('Root', T('A', T('First', T('Leaf')), T('Second')), T('A much wider topic')), layout);
+    const shape = () => visible(doc.root).map((n) => [n.w, n.h, n.y]);
+    svgOf(doc);
+    const original = shape();
+    const [parent, peer] = doc.root.children;
+    const [child] = parent.children;
+    const nodes = [doc.root, parent, child, child.children[0]];
+    let previousWidth = doc.root.bx1 - doc.root.bx0;
+    for (const [logicSpacing, gaps, stem] of [
+      ['moderate', [48, 32, 28], 20],
+      ['compact', [32, 26, 26], 16],
+    ] as const) {
+      doc.run('Spacing', () => doc.setStyle({ logicSpacing }));
+      const svg = svgOf(doc);
+      const direction = layout === 'logic' ? 1 : -1;
+      for (let i = 0; i < gaps.length; i++) {
+        const a = nodes[i];
+        const b = nodes[i + 1];
+        assert.equal(direction > 0 ? b.x - a.x - a.w : a.x - b.x - b.w, gaps[i], 'clear space between adjacent topics');
+      }
+      const edge = direction > 0 ? doc.root.x + doc.root.w : doc.root.x;
+      const joint = edge + direction * stem;
+      assert.ok(svg.includes(`M${edge} 0L${joint} 0M${joint} `), 'the horizontal stem meets its upright at the shorter distance');
+      assert.deepEqual(shape(), original);
+      assert.equal(peer.x, parent.x);
+      const width = doc.root.bx1 - doc.root.bx0;
+      assert.ok(width < previousWidth);
+      previousWidth = width;
+    }
+  }
+});
+
+test('spacing changes an embedded logic branch and leaves other structures at their original spacing', () => {
+  const tree = T('Root', T('Left', T('A'), T('B')), T('Right'));
+  for (const kind of LAYOUT_KINDS) {
+    if (kind === 'logic' || kind === 'logic-left') continue;
+    const doc = makeDoc(tree, kind);
+    const original = svgOf(doc);
+    doc.run('Spacing', () => doc.setStyle({ logicSpacing: 'compact' }));
+    assert.equal(svgOf(doc), original, kind);
+  }
+  const doc = makeDoc(T('Root', { ...T('Branch', T('A'), T('B')), structure: 'logic-left' }), 'org');
+  doc.run('Spacing', () => doc.setStyle({ logicSpacing: 'compact' }));
+  svgOf(doc);
+  const branch = doc.root.children[0];
+  const child = branch.children[0];
+  assert.equal(branch.x - child.x - child.w, 26);
+});
+
 test('a style keeps only what is valid, in a fixed order', () => {
   assert.deepEqual(
     cleanStyle({ size: 17.6, strike: true, bold: false, color: '#ABCDEF', border: '#123456', fill: 'none', shape: 'pill', junk: 1 }),
@@ -602,6 +668,24 @@ test('the drawing shows shapes, own colors, slanted and struck-through text, and
 });
 
 // ---------------------------------------------------------------------- xmind
+
+test('Kozue restores each sheet’s logic spacing after an Xmind round trip', async () => {
+  const sheet = makeDoc(T('Root', T('Topic')), 'logic').toData();
+  const book = {
+    format: 'kozue' as const,
+    version: 2,
+    sheets: [
+      { ...sheet, name: 'Left', layout: 'logic-left' as const, style: { logicSpacing: 'compact' as const, background: '#fff3dc' } },
+      { ...sheet, name: 'Right', style: { logicSpacing: 'moderate' as const } },
+      { ...sheet, name: 'Standard' },
+    ],
+  };
+  const back = await parseXmind(await toXmind(book, 'test'));
+  assert.deepEqual(
+    back.sheets.map((s) => s.style),
+    [{ background: '#fff3dc', logicSpacing: 'compact' }, { logicSpacing: 'moderate' }, undefined],
+  );
+});
 
 test('a Kozue Xmind round trip keeps the branch controls on their parents', async () => {
   for (const layout of ['map', 'logic'] as const) {

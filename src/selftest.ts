@@ -257,6 +257,17 @@ export async function runSelfTest(app: App, dir: string): Promise<void> {
       const scene = app.exportScene();
       check(`${kind} draws`, sceneToSvg(scene).length > 1000);
       widths[kind] = Math.round(scene.bounds.x1 - scene.bounds.x0);
+      if (kind === 'logic' || kind === 'logic-left') {
+        app.setMapStyle({ logicSpacing: 'compact' });
+        const compact = app.exportScene();
+        check(
+          `${kind} compact spacing`,
+          compact.bounds.x1 - compact.bounds.x0 < scene.bounds.x1 - scene.bounds.x0 &&
+            compact.bounds.y0 === scene.bounds.y0 &&
+            compact.bounds.y1 === scene.bounds.y1,
+        );
+        app.setMapStyle({ logicSpacing: null });
+      }
     }
     app.setLayout('fishbone');
     await write('selftest-fishbone.png', (await sceneToPng(app.exportScene())).bytes);

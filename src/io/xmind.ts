@@ -6,7 +6,7 @@ import type { FileData, SheetData } from '../core/book.ts';
 import { cleanSheetName, isBookData } from '../core/book.ts';
 import type { LayoutKind, MapStyle, NodeData, NumberFormat, Numbering, RelData, Shape, TopicStyle } from '../core/model.ts';
 import { MARKER_IDS } from '../core/markers.ts';
-import { cleanStyle, cleanWidth, isTopicLink } from '../core/model.ts';
+import { cleanMapStyle, cleanStyle, cleanWidth, isTopicLink } from '../core/model.ts';
 import type { XmlEl } from './xml.ts';
 import { childOf, childrenOf, findEl, parseXml } from './xml.ts';
 import { unzip, zip } from './zip.ts';
@@ -17,7 +17,7 @@ export interface XmindSheet {
   root: NodeData;
   layout: LayoutKind;
   relationships?: RelData[];
-  /** The sheet's own background. */
+  /** Settings applied to the sheet. */
   style?: MapStyle;
 }
 
@@ -189,6 +189,7 @@ const cleanTitle = (s: unknown): string => (typeof s === 'string' ? s.replace(/\
 /** Xmind marks a to-do with an extension of this provider. (Read and written on a best-effort basis.) */
 const TASK = 'org.xmind.ui.task';
 const BRANCH_STYLE = 'app.kozue.branchStyle';
+const LOGIC_SPACING = 'app.kozue.logicSpacing';
 
 /** "(2,4)" → [2, 4]; "master" (the topic itself) and anything else → null. */
 function parseRange(range: unknown): [number, number] | null {
@@ -352,10 +353,10 @@ function numberingFrom(format: unknown, tiered: unknown): Numbering | undefined 
   return tiered === true || tiered === 'true' ? { format: kind, tiered: true } : { format: kind };
 }
 
-/** The background a sheet was given, if it is a plain color. */
+/** Reads the sheet color and any branch spacing a Kozue export recorded. */
 function mapStyleFrom(props: Json): MapStyle | undefined {
-  const bg = colorOf(props['svg:fill']);
-  return bg !== undefined && bg !== 'none' ? { background: bg } : undefined;
+  const style = cleanMapStyle({ background: colorOf(props['svg:fill']), logicSpacing: props[LOGIC_SPACING] });
+  return Object.keys(style).length ? style : undefined;
 }
 
 // ------------------------------------------------------------ content.json
@@ -750,7 +751,10 @@ function toJsonSheet(
     relationships.push(r.text ? { id: newId(), end1Id, end2Id, title: r.text } : { id: newId(), end1Id, end2Id });
   }
   if (relationships.length) sheet.relationships = relationships;
-  if (doc.style?.background) sheet.style = { id: newId(), properties: { 'svg:fill': doc.style.background } };
+  const properties: Json = {};
+  if (doc.style?.background) properties['svg:fill'] = doc.style.background;
+  if (doc.style?.logicSpacing) properties[LOGIC_SPACING] = doc.style.logicSpacing;
+  if (Object.keys(properties).length) sheet.style = { id: newId(), properties };
   return sheet;
 }
 

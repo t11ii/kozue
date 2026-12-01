@@ -870,7 +870,8 @@ html.presenting .present-hud:hover {
   color: var(--muted);
 }
 
-#panel label {
+#panel label,
+#panel .spacing-label {
   display: block;
   margin: 13px 0 6px;
   font-size: 12px;
@@ -957,12 +958,31 @@ html.presenting .present-hud:hover {
   color: var(--fg);
 }
 
-.seg-btn.active {
+.seg-btn.active,
+.logic-spacing input:checked + .seg-btn {
   background: var(--card);
   color: var(--fg);
   box-shadow:
     0 1px 3px rgba(0, 0, 0, 0.14),
     0 0 0 1px var(--line);
+}
+
+#panel .logic-spacing label {
+  position: relative;
+  margin: 0;
+  font: inherit;
+}
+
+.logic-spacing input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.logic-spacing input:focus-visible + .seg-btn {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .struct-grid {

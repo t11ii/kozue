@@ -8,7 +8,7 @@ import { MARKER_GROUPS } from '../core/markers.ts';
 import type { FontKind, LayoutKind, MNode, NodeData, Rel, Shape } from '../core/model.ts';
 import { Doc, FONT_KINDS, MAX_WIDTH, MIN_WIDTH, SHAPES, fromData, isTopicLink, normalizeMains } from '../core/model.ts';
 import type { Theme } from '../core/themes.ts';
-import { BRANCH_KINDS, LAYOUT_KINDS } from '../core/structures.ts';
+import { BRANCH_KINDS, LAYOUT_KINDS, isLogic } from '../core/structures.ts';
 import { FONT_STACKS, THEMES, mix, themeById } from '../core/themes.ts';
 import type { MsgKey } from '../i18n.ts';
 import { t } from '../i18n.ts';
@@ -33,6 +33,11 @@ const TABS: readonly [Tab, MsgKey][] = [
 /** Thickness of the branch lines for the three settings the panel offers. */
 const LINE_THIN = 0.6;
 const LINE_BOLD = 1.6;
+
+/** Includes branches folded out of sight, since the setting belongs to their sheet. */
+function hasLogicBranch(node: MNode): boolean {
+  return (node.structure !== undefined && isLogic(node.structure)) || node.children.some(hasLogicBranch);
+}
 
 const SHAPE_LABELS: Record<Shape, MsgKey> = {
   rounded: 'shapeRounded',
@@ -162,6 +167,7 @@ export class Panel {
   private markerBox: MarkerBox | null = null;
   private structBtns = new Map<LayoutKind, HTMLElement>();
   private structName!: HTMLElement;
+  private logicSpacing!: HTMLElement;
   private filterBox!: HTMLElement;
   private topic!: HTMLElement;
   private styleBox!: HTMLElement;
@@ -351,6 +357,19 @@ export class Panel {
     this.styleBox = h('div', { class: 'topic-props' });
     this.filterBox = h('div', { class: 'filter-box' });
     this.mapLook = this.buildMapLook();
+    const spacing = h('div', { class: 'seg logic-spacing', role: 'radiogroup', 'aria-labelledby': 'logic-spacing-label' });
+    for (const [value, key] of [
+      ['standard', 'spacingStandard'],
+      ['moderate', 'spacingModerate'],
+      ['compact', 'spacingCompact'],
+    ] as const) {
+      const input = h('input', { type: 'radio', name: 'logicSpacing', value });
+      input.addEventListener('change', () => {
+        if (input.checked) app.setMapStyle({ logicSpacing: value === 'standard' ? null : value });
+      });
+      spacing.append(h('label', null, input, h('span', { class: 'seg-btn' }, t(key))));
+    }
+    this.logicSpacing = h('div', null, h('span', { class: 'spacing-label', id: 'logic-spacing-label' }, t('logicSpacing')), spacing);
 
     const tabs = h('div', { class: 'seg tabs' });
     for (const [id, label] of TABS) {
@@ -364,7 +383,7 @@ export class Panel {
       'div',
       { class: 'page' },
       h('section', null, h('h3', null, t('theme')), themes),
-      h('section', null, h('h3', null, t('structure')), structs, this.structName),
+      h('section', null, h('h3', null, t('structure')), structs, this.structName, this.logicSpacing),
       h('section', null, h('h3', null, t('mapStyle')), this.mapLook),
       h('section', null, h('h3', null, t('filter')), this.filterBox),
     );
@@ -536,6 +555,8 @@ export class Panel {
     for (const [id, card] of this.themeCards) card.classList.toggle('active', id === doc.theme);
     for (const [kind, b] of this.structBtns) b.classList.toggle('active', kind === doc.layout);
     this.structName.textContent = t(STRUCTURES[doc.layout][0]);
+    this.logicSpacing.hidden = !isLogic(doc.layout) && !doc.root.children.some(hasLogicBranch);
+    for (const radio of this.logicSpacing.querySelectorAll('input')) radio.checked = radio.value === (doc.style.logicSpacing ?? 'standard');
     const line = doc.style.line;
     const lineId = line === undefined ? 'normal' : line < 1 ? 'thin' : 'bold';
     this.mapLook.querySelectorAll<HTMLElement>('[data-line]').forEach((b) => b.classList.toggle('active', b.dataset.line === lineId));

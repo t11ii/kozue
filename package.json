@@ -1,7 +1,7 @@
 {
   "name": "kozue",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Kozue — a fast, lightweight mind map app for macOS and Windows",
   "type": "module",
   "scripts": {

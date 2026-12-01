@@ -381,7 +381,8 @@ function separateSideEdge(p: Painter, q: MNode, n: MNode, o: SceneOpts): void {
   else if (!q.ul && (isLogic(n.pk) || n.pk === 'brace' || o.theme.edge === 'elbow')) {
     // Longer arms turn first. Each upright stays clear of the shorter arms beside it.
     const rank = dy < 0 ? f : 1 - f;
-    const jx = side + d * Math.min(Math.abs(x1 - side), LOGIC_STEM) * (0.35 + 0.65 * rank);
+    const stem = isLogic(n.pk) && o.theme.logicSpacing ? o.theme.logicSpacing.stem : LOGIC_STEM;
+    const jx = side + d * Math.min(Math.abs(x1 - side), stem) * (0.35 + 0.65 * rank);
     const r = elbowR(dy / 2, Math.min(Math.abs(jx - x0), Math.abs(x1 - jx)), o.theme.corner);
     const sy = Math.sign(dy);
     p.lineTo(jx - d * r, y0);
@@ -402,7 +403,7 @@ function sideEdge(p: Painter, q: MNode, n: MNode, o: SceneOpts): void {
     // Logic chart: a straight line leaves the central topic and the branches part from
     // an upright at its end. Line and upright are shared, so drawStem() draws them once;
     // each branch adds its own corner and run.
-    const jx = (d > 0 ? q.ax + q.w : q.ax) + d * LOGIC_STEM;
+    const jx = (d > 0 ? q.ax + q.w : q.ax) + d * (o.theme.logicSpacing?.stem ?? LOGIC_STEM);
     const y0 = attachY(q);
     const dy = y1 - y0;
     if (Math.abs(dy) < 0.5) {
@@ -705,7 +706,7 @@ function drawStem(p: Painter, q: MNode, o: SceneOpts): void {
   const d = q.cdir < 0 ? -1 : 1;
   const x0 = d > 0 ? q.ax + q.w : q.ax;
   const y0 = attachY(q);
-  const jx = x0 + d * LOGIC_STEM;
+  const jx = x0 + d * (o.theme.logicSpacing?.stem ?? LOGIC_STEM);
   let top = y0;
   let bottom = y0;
   for (const k of q.children) {
