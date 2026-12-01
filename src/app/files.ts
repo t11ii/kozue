@@ -31,7 +31,7 @@ import {
 import { sceneToJpeg, sceneToPdf, sceneToPng, sceneToSvg } from '../render/export.ts';
 import type { App } from './app.ts';
 
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.2.2';
 
 export type ImageKind = 'png' | 'jpeg' | 'svg' | 'pdf';
 export type ExportKind = ImageKind | 'xmind' | TextFormat;

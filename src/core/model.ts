@@ -128,6 +128,12 @@ export interface LabelBox {
   text: string;
 }
 
+/** A column of a logic chart: the topics of one level, all as wide as the widest of them. */
+export interface Column {
+  w: number;
+  parentExtent?: number; // shared clearance when a frame or nested layout projects towards the parent
+}
+
 export const FORMAT_VERSION = 1;
 
 const NO_LINES: string[] = [];
@@ -180,6 +186,8 @@ export class MNode {
   lab: LabelBox[] = NO_LABELS; // label chips, relative to the box
   w = 0; // box size
   h = 0;
+  mw = 0; // box width as measured; `w` is larger when the topic takes the width of its column
+  sh = 0; // how far the content was moved sideways from where it was measured, to sit in that wider box
   tw = 0; // text block size
   th = 0;
   tx = 0; // text block offset inside the box
@@ -202,6 +210,7 @@ export class MNode {
   sumN = 0; // active summary topic: number of siblings it brackets (0 otherwise)
   cover: MNode | null = null; // the summary topic that brackets this node
   idx = 0; // position among its siblings
+  col: Column | null = null; // logic chart: the column this topic stands in
   num = ''; // its number among its siblings, as shown ("2." or "1.2"); empty when they are not numbered
   branch = ''; // topic accent, shared by the theme's topic, boundary and label styles
   edgeColor = ''; // color of the connector reaching this topic

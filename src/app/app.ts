@@ -2087,7 +2087,9 @@ export class App {
     this.editor.commit();
     if (!this.isVisible(node)) return;
     const edgeX = (): number => (edge > 0 ? node.x + node.w : node.x);
-    const w0 = node.tw;
+    // In a logic chart the box can be wider than the topic needs (it has the width of its column):
+    // the drag starts from the width that is on show.
+    const w0 = node.tw + (node.w - node.mw);
     const e0 = edgeX();
     // How far the edge moves per unit of width depends on the structure (a centered
     // topic grows to both sides) and on the shape. Find out by trying.

@@ -426,8 +426,9 @@ test('a branch laid out on its own keeps its shape, level and direction', () => 
         whole.map((r) => r.slice(0, 5)),
         kind,
       );
-      // Offsets inside the branch do not depend on the rest of the map (org charts align rows across branches).
-      if (kind !== 'org' && kind !== 'org-up' && kind !== 'org-tree') {
+      // Offsets inside the branch do not depend on the rest of the map (org charts align rows across branches,
+      // logic charts columns).
+      if (kind !== 'org' && kind !== 'org-up' && kind !== 'org-tree' && kind !== 'logic' && kind !== 'logic-left') {
         alone.forEach((r, i) => {
           assert.ok(
             Math.abs((r[5] as number) - (whole[i][5] as number)) < 1e-6 && Math.abs((r[6] as number) - (whole[i][6] as number)) < 1e-6,

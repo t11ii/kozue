@@ -1,0 +1,78 @@
+{
+  "format": "kozue",
+  "theme": "hinata",
+  "layout": "logic",
+  "root": {
+    "text": "売上を伸ばす",
+    "children": [
+      {
+        "text": "客数を増やす",
+        "children": [
+          {
+            "text": "新規",
+            "children": [
+              {
+                "text": "広告"
+              },
+              {
+                "text": "紹介キャンペーン"
+              },
+              {
+                "text": "SEO"
+              }
+            ]
+          },
+          {
+            "text": "既存のお客さま",
+            "children": [
+              {
+                "text": "メール"
+              },
+              {
+                "text": "会員アプリの通知"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "text": "単価を上げる",
+        "children": [
+          {
+            "text": "セット販売"
+          },
+          {
+            "text": "上位プランを用意する",
+            "children": [
+              {
+                "text": "機能"
+              },
+              {
+                "text": "サポート"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "text": "頻度",
+        "children": [
+          {
+            "text": "定期便"
+          },
+          {
+            "text": "リマインド",
+            "children": [
+              {
+                "text": "LINE"
+              },
+              {
+                "text": "はがき"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

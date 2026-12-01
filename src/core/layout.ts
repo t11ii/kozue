@@ -5,8 +5,8 @@
 // of each child's subtree, so structures nest freely inside one another.
 // One pass is O(visible nodes); text is only re-measured for changed nodes.
 
-import type { Doc, LabelBox, LayoutKind, MNode } from './model.ts';
-import { countDescendants, numberLabel } from './model.ts';
+import type { Column, Doc, LabelBox, LayoutKind, MNode } from './model.ts';
+import { countDescendants, numberLabel, walkVisible } from './model.ts';
 import {
   A_AXIS_H,
   A_AXIS_V,
@@ -28,6 +28,7 @@ import {
   aboveSpine,
   childArrangement,
   isAxis,
+  isLogic,
   isRibs,
   isRow,
   isSide,
@@ -105,6 +106,8 @@ const HGAP = [58, 40, 30];
 const VGAP_MAIN = 22;
 const VGAP_SUB = 7;
 const VGAP_CLUSTER = 9;
+/** Logic chart: a topic whose line would leave its parent less than this far from straight gets it straight. */
+const LEVEL_SNAP = 12;
 // Rows (org chart).
 const ORG_VGAP = 44;
 const ORG_HGAP = 14;
@@ -138,9 +141,14 @@ interface Ctx extends LayoutOpts {
   count: number;
   /** Tallest node per depth among those laid out in rows, so that org chart rows line up. */
   levelH: number[];
+  needsColumnClearance: boolean;
 }
 
 const NO_LABELS: LabelBox[] = [];
+
+/** In a round outline, and in a box wider than its text, the lines sit in the middle. */
+const centersText = (n: MNode): boolean =>
+  n.box && (n.shp === 'ellipse' || n.shp === 'diamond' || n.width !== undefined || n.w > n.mw + 0.5);
 
 function measureNode(n: MNode, c: Ctx): void {
   const lv = n.lv;
@@ -248,22 +256,52 @@ function measureNode(n: MNode, c: Ctx): void {
   n.lab = boxes;
   n.tw = tw;
   n.th = th;
-  n.w = cw + padX * 2;
+  n.w = n.mw = cw + padX * 2;
+  n.sh = 0;
   n.h = ch + padY * 2;
   n.nw = numW;
   n.tx = padX + tdW + mkW + numW;
   n.ty = padY + (rowH - th) / 2;
   n.rad = rad;
-  // In a round outline, and in a box wider than its text, the lines sit in the middle.
-  n.tc = n.box && (n.shp === 'ellipse' || n.shp === 'diamond' || fixed !== undefined);
+  n.tc = centersText(n);
+}
+
+/**
+ * Gives a topic the width of its column (logic chart), or its own width back. In a box
+ * that got wider the content sits in the middle; without a box it stays on the parent's side.
+ */
+function fitColumn(n: MNode): void {
+  const w = n.col !== null ? n.col.w : n.mw;
+  const extra = w - n.mw;
+  const sh = n.box ? extra / 2 : n.dir < 0 ? extra : 0;
+  if (w === n.w && sh === n.sh) return;
+  const d = sh - n.sh;
+  if (d !== 0) {
+    n.tx += d;
+    for (const b of n.lab) b.x += d;
+    n.sh = sh;
+  }
+  n.w = w;
+  n.tc = centersText(n);
 }
 
 /**
  * Pre-order pass: levels, arrangements, branch colors, measurements.
  * @param kind   the structure that places `n`
  * @param rdepth depth of `n` inside that structure (0 for the topic the structure starts at)
+ * @param cols   the columns of that structure, by depth, when it is a logic chart
  */
-function prepare(n: MNode, depth: number, rdepth: number, kind: LayoutKind, dir: number, index: number, branch: string, c: Ctx): void {
+function prepare(
+  n: MNode,
+  depth: number,
+  rdepth: number,
+  kind: LayoutKind,
+  dir: number,
+  index: number,
+  branch: string,
+  c: Ctx,
+  cols: Column[] | null,
+): void {
   const lv = depth > 2 ? 2 : depth;
   n.depth = depth;
   n.lv = lv;
@@ -273,10 +311,12 @@ function prepare(n: MNode, depth: number, rdepth: number, kind: LayoutKind, dir:
   // A branch with a structure of its own starts that structure afresh.
   let ck = kind;
   let crd = rdepth;
+  let kc = cols;
   if (n.structure !== undefined && n.parent) {
     ck = n.structure;
     crd = 0;
-  }
+    kc = isLogic(ck) ? [] : null;
+  } else if (n.sumN > 0 && cols !== null) kc = []; // what a summary topic leads to has columns of its own
   n.cdir = childArrangement(ck, crd, dir, index);
   // The top two levels are boxes. Subtopics in a row or on an axis need one too; elsewhere the theme decides.
   let box = lv < 2 || c.theme.sub === 'tint' || isRow(dir) || isAxis(dir) || isSpine(dir);
@@ -309,6 +349,17 @@ function prepare(n: MNode, depth: number, rdepth: number, kind: LayoutKind, dir:
   n.stamp = c.stamp;
   const editing = c.editing !== null && c.editing.node === n;
   if (editing || n.mVer !== n.ver || n.mLv !== lv || n.mEpoch !== c.epoch || n.mBox !== n.box || n.mNum !== n.num) measureNode(n, c);
+  // Logic chart: the topics of a level stand in one column, which is as wide as the widest of them.
+  // (A summary topic stands beside the column of its siblings, not in it.)
+  const col = cols !== null && n.sumN === 0 ? (cols[rdepth] ??= { w: 0 }) : null;
+  if (col !== null) {
+    if (n.mw > col.w) col.w = n.mw;
+    // A plain logic branch grows away from its parent. Only a frame or a different
+    // child arrangement can make it project back towards the preceding column.
+    if (n.parent && (n.boundary !== undefined || (n.structure !== undefined && n.cdir !== dir && hasKids(n))))
+      c.needsColumnClearance = true;
+  }
+  n.col = col;
   c.count++;
   if ((isRow(dir) || isRow(n.cdir)) && n.h > (c.levelH[depth] ?? 0)) c.levelH[depth] = n.h;
   if (n.folded) {
@@ -348,7 +399,7 @@ function prepare(n: MNode, depth: number, rdepth: number, kind: LayoutKind, dir:
       }
       run = 0;
     } else run++;
-    prepare(k, depth + 1, crd + 1, ck, kdir, i, kb, c);
+    prepare(k, depth + 1, crd + 1, ck, kdir, i, kb, c, kc);
   }
 }
 
@@ -397,11 +448,15 @@ function gapV(a: MNode, b: MNode): number {
   return VGAP_SUB + (hasKids(a) || hasKids(b) ? VGAP_CLUSTER : 0);
 }
 
+/** Where a connector meets a topic, measured down from its middle: at its underline, or in the middle of its box. */
+const attachOffset = (n: MNode): number => (n.ul ? n.h / 2 : 0);
+
 /**
  * Stacks `kids` vertically on side `s` of `n`, centered on the first and last child.
  * A summary topic goes beside the topics it sums up, which make room for it if it is taller.
+ * @param level a line that would leave `n` almost straight is made straight (logic chart)
  */
-function arrangeSide(n: MNode, kids: readonly MNode[], s: number): void {
+function arrangeSide(n: MNode, kids: readonly MNode[], s: number, level: boolean): void {
   let cur = 0;
   let prev: MNode | null = null;
   const reg: MNode[] = [];
@@ -426,12 +481,22 @@ function arrangeSide(n: MNode, kids: readonly MNode[], s: number): void {
     reg.push(k);
   }
   if (!reg.length) return;
-  const mid = (reg[0].ry + reg[reg.length - 1].ry) / 2;
+  let mid = (reg[0].ry + reg[reg.length - 1].ry) / 2;
+  if (level) {
+    // The parent stands in the middle of its topics. One of them may end up a few pixels off its
+    // height, which looks like a mistake: the parent moves that little, and the line is straight.
+    let off = LEVEL_SNAP;
+    for (const k of reg) {
+      const d = k.ry + attachOffset(k) - mid - attachOffset(n);
+      if (Math.abs(d) < Math.abs(off)) off = d;
+    }
+    if (Math.abs(off) < LEVEL_SNAP) mid += off;
+  }
   // A tall fan out of the root needs more room to bend gracefully.
   const gap = n.lv === 0 ? HGAP[0] + Math.min(46, Math.max(0, cur - 160) * 0.07) : HGAP[n.lv];
   for (const k of reg) {
     k.ry -= mid;
-    k.rx = s * (n.w / 2 + gap + nearX(k, s));
+    k.rx = s * (n.w / 2 + gap + (k.col?.parentExtent ?? nearX(k, s)));
     grow(n, k);
   }
   let i = 0;
@@ -668,30 +733,33 @@ function arrangeSpine(n: MNode, kids: readonly MNode[], sx: number): void {
 
 // ------------------------------------------------------------------- passes
 
-/** Post-order pass: positions every child relative to its parent. */
+/** Positions each child branch relative to its parent. */
 function arrange(n: MNode, c: Ctx): void {
+  fitColumn(n);
   n.xl = n.xr = n.w / 2;
   n.yu = n.yd = n.h / 2;
   // The ribs of a fishbone topic are hung (and framed) by arrangeSpine(), which knows the side of the spine.
   const ribbed = isRibs(n.cdir) && isSpine(n.dir);
   if (hasKids(n)) {
     const kids = n.children;
-    for (const k of kids) arrange(k, c);
+    if (!c.needsColumnClearance) for (const k of kids) arrange(k, c);
     switch (n.cdir) {
       case A_RIGHT:
       case A_LEFT:
-        arrangeSide(n, kids, n.cdir);
+        arrangeSide(n, kids, n.cdir, isLogic(kids[0].pk));
         break;
       case A_BOTH:
         arrangeSide(
           n,
           kids.filter((k) => k.dir !== A_LEFT),
           1,
+          false,
         );
         arrangeSide(
           n,
           kids.filter((k) => k.dir === A_LEFT),
           -1,
+          false,
         );
         break;
       case A_DOWN:
@@ -721,6 +789,18 @@ function arrange(n: MNode, c: Ctx): void {
   if (!ribbed) frame(n);
 }
 
+/** Finish each level before its parents, so the entire column clears its widest protruding branch. */
+function arrangeByLevel(from: MNode, c: Ctx): void {
+  const levels: MNode[][] = [];
+  walkVisible(from, (n) => (levels[n.depth] ??= []).push(n));
+  for (let depth = levels.length - 1; depth >= from.depth; depth--) {
+    for (const n of levels[depth]) {
+      arrange(n, c);
+      if (n.col) n.col.parentExtent = Math.max(n.col.parentExtent ?? 0, nearX(n, n.dir));
+    }
+  }
+}
+
 /** Pre-order pass: turns relative offsets into positions and subtree bounds. */
 function place(n: MNode, cx: number, cy: number): void {
   n.x = cx - n.w / 2;
@@ -737,7 +817,7 @@ function place(n: MNode, cx: number, cy: number): void {
  * keeps the level, direction, color and structure it has in the whole map.
  */
 export function layoutDoc(doc: Doc, o: LayoutOpts, from: MNode = doc.root): LayoutResult {
-  const c: Ctx = { ...o, count: 0, levelH: [] };
+  const c: Ctx = { ...o, count: 0, levelH: [], needsColumnClearance: false };
   const path: MNode[] = [];
   for (let p: MNode | null = from; p; p = p.parent) path.push(p);
   path.reverse();
@@ -770,8 +850,9 @@ export function layoutDoc(doc: Doc, o: LayoutOpts, from: MNode = doc.root): Layo
   from.sumN = 0;
   from.cover = null;
   from.num = num;
-  prepare(from, path.length - 1, rdepth, kind, dir, index, branch, c);
-  arrange(from, c);
+  prepare(from, path.length - 1, rdepth, kind, dir, index, branch, c, isLogic(kind) ? [] : null);
+  if (c.needsColumnClearance) arrangeByLevel(from, c);
+  else arrange(from, c);
   if (isRibs(from.cdir) && isSpine(from.dir)) {
     // A fishbone branch shown on its own still hangs its ribs on its bone.
     const u = aboveSpine(from) ? -1 : 1;

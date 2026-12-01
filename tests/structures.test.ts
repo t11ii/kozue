@@ -19,7 +19,7 @@ import {
   childArrows,
   navRule,
 } from '../src/core/structures.ts';
-import { DEFAULT_THEME, themeById } from '../src/core/themes.ts';
+import { DEFAULT_THEME, LEVELS, themeById } from '../src/core/themes.ts';
 import { T, fakeMeasurer, makeDoc } from './helpers.ts';
 
 let stamp = 1000;
@@ -92,6 +92,138 @@ test('mirrored structures are exact mirror images', () => {
 test('logic-left and org-up grow away from the root', () => {
   for (const n of below(sample('logic-left'))) assert.ok(n.x + n.w < n.parent!.x, n.text);
   for (const n of below(sample('org-up'))) assert.ok(n.y + n.h < n.parent!.y, n.text);
+});
+
+/** Height at which the connector meets a topic: its underline, or the middle of its box. */
+const line = (n: MNode): number => (n.ul ? n.y + n.h : cy(n));
+
+test('logic chart: the topics of a level stand in one column, each as wide as the widest', () => {
+  for (const kind of ['logic', 'logic-left'] as const) {
+    const doc = sample(kind);
+    const levels = new Map<number, MNode[]>();
+    for (const n of below(doc)) levels.set(n.depth, [...(levels.get(n.depth) ?? []), n]);
+    assert.ok(levels.size >= 3, kind);
+    for (const [depth, nodes] of levels) {
+      const widest = Math.max(...nodes.map((n) => n.mw));
+      for (const n of nodes) {
+        assert.ok(Math.abs(n.w - widest) < 1e-9, `${kind}, level ${depth}: ${n.text} is as wide as the widest`);
+        assert.ok(Math.abs(n.x - nodes[0].x) < 1e-6, `${kind}, level ${depth}: ${n.text} begins where the others do`);
+      }
+    }
+    // A box holds its text in the middle; without a box the text stays on the side of the parent.
+    for (const n of below(doc)) {
+      if (n.box) assert.ok(Math.abs(n.tx + n.tw / 2 - n.w / 2) < 1e-6, `${kind}: ${n.text} is in the middle of its box`);
+      else assert.ok(Math.abs(n.sh - (kind === 'logic' ? 0 : n.w - n.mw)) < 1e-9, `${kind}: ${n.text} stays beside its parent`);
+    }
+  }
+  // Every other structure leaves a topic as wide as it measures.
+  for (const kind of LAYOUT_KINDS) {
+    if (kind === 'logic' || kind === 'logic-left') continue;
+    for (const n of all(sample(kind))) assert.ok(n.w === n.mw && n.sh === 0, `${kind}: ${n.text}`);
+  }
+});
+
+test('logic chart: a column follows its widest topic, and a topic that leaves gets its own width back', () => {
+  const doc = sample('logic');
+  const mains = doc.root.children;
+  const beta = mains[1];
+  const epsilon = mains[4];
+  assert.ok(beta.w === epsilon.mw && beta.w > beta.mw, 'Beta is as wide as Epsilon, the widest');
+  // The widest topic goes: the column narrows to the next one.
+  mains.splice(4, 1);
+  epsilon.parent = null;
+  layoutDoc(doc, opts());
+  assert.equal(beta.w, Math.max(...mains.map((k) => k.mw)));
+  // A branch with another structure is not part of the columns (nothing is measured again for this).
+  const alpha = mains[0];
+  alpha.structure = 'org';
+  layoutDoc(doc, opts());
+  for (const n of all(doc)) if (n !== alpha && n.pk === 'org') assert.ok(n.w === n.mw && n.sh === 0, n.text);
+  assert.equal(alpha.w, beta.w, 'the topic the branch starts at still stands in its column');
+  // Another structure for the whole map: every topic is as it was measured.
+  doc.layout = 'map';
+  layoutDoc(doc, opts());
+  for (const n of all(doc)) assert.ok(n.w === n.mw && n.sh === 0, n.text);
+  assert.ok(Math.abs(beta.tx - LEVELS[1].padX) < 1e-9 && !beta.tc);
+});
+
+test('logic chart: a frame reserves space for its whole column, including topics with a different parent', () => {
+  for (const kind of ['logic', 'logic-left'] as const) {
+    const doc = makeDoc(T('Root', T('A', T('First'), T('Second')), T('B', { text: 'Framed', boundary: 'Group' })), kind);
+    const [a, b] = doc.root.children;
+    const [first, second] = a.children;
+    const framed = b.children[0];
+    layoutDoc(doc, opts());
+    assert.equal(first.x, framed.x, kind);
+    assert.equal(second.x, framed.x, kind);
+    assert.ok(kind === 'logic' ? framed.bx0 > b.x + b.w : framed.bx1 < b.x, 'the frame clears its parent');
+
+    const gapWithFrame = Math.abs(cx(first) - cx(a));
+    framed.boundary = undefined;
+    layoutDoc(doc, opts());
+    assert.equal(first.x, framed.x, kind);
+    assert.ok(Math.abs(cx(first) - cx(a)) < gapWithFrame, 'removing the frame closes the extra space');
+  }
+});
+
+test('logic chart: a nested layout that extends towards the parent leaves its topic aligned with its peers', () => {
+  for (const kind of ['logic', 'logic-left'] as const) {
+    const doc = makeDoc(T('Root', T('Plain'), { ...T('Teams', T('Engineering'), T('Design'), T('Research')), structure: 'org' }), kind);
+    const [plain, teams] = doc.root.children;
+    layoutDoc(doc, opts());
+    assert.equal(plain.x, teams.x, kind);
+    for (const team of teams.children) assert.ok(team.y >= teams.y + teams.h, 'the org chart still grows down');
+    assert.ok(kind === 'logic' ? teams.bx0 > doc.root.x + doc.root.w : teams.bx1 < doc.root.x, 'the branch clears the root');
+
+    const expanded = Math.abs(cx(plain) - cx(doc.root));
+    teams.collapsed = true;
+    layoutDoc(doc, opts());
+    assert.equal(plain.x, teams.x, kind);
+    assert.ok(Math.abs(cx(plain) - cx(doc.root)) < expanded, 'folding the org chart frees its space');
+  }
+});
+
+test('logic chart: labels move with the text of a box that got wider, and stay put pass after pass', () => {
+  const doc = makeDoc(T('Root', { text: 'A', labels: ['x'] }, T('A much longer topic')), 'logic');
+  const a = doc.root.children[0];
+  layoutDoc(doc, opts());
+  assert.ok(a.w > a.mw && a.sh > 0 && a.tc);
+  const tx = a.tx;
+  const lx = a.lab[0].x;
+  assert.ok(Math.abs(lx - tx) < 1e-9, 'the label begins where the text does');
+  layoutDoc(doc, opts());
+  layoutDoc(doc, opts());
+  assert.ok(a.tx === tx && a.lab[0].x === lx);
+});
+
+test('logic chart: a line that would leave its parent almost straight is straight', () => {
+  // B would sit 9 px below the middle of the central topic, the underline of c1 3.5 px above the middle of C.
+  const tree = (): Doc => makeDoc(T('Root', T('A', T('a1'), T('a2'), T('a3')), T('B'), T('C', T('c1'), T('c2'))), 'logic');
+  const doc = tree();
+  layoutDoc(doc, opts());
+  const [a, b, c] = doc.root.children;
+  assert.ok(Math.abs(line(b) - line(doc.root)) < 1e-9, 'B is level with the central topic');
+  assert.ok(Math.abs(line(c.children[0]) - line(c)) < 1e-9, 'c1 is level with C');
+  // The parent still stands between its first and its last topic.
+  assert.ok(cy(a) < cy(doc.root) && cy(c) > cy(doc.root));
+  // What is clearly off level stays where it is: the middle one of three underlined topics beside a box.
+  assert.ok(Math.abs(line(a.children[1]) - line(a) - a.children[1].h / 2) < 1e-9);
+  for (const kind of ['logic', 'logic-left'] as const) {
+    for (const n of all(sample(kind))) {
+      if (n.folded) continue;
+      for (const k of n.children) {
+        const off = Math.abs(line(k) - line(n));
+        assert.ok(off < 1e-9 || off >= 12 - 1e-9, `${kind}: ${k.text} is ${off} off the line of ${n.text}`);
+      }
+    }
+  }
+  // A mind map keeps its parents exactly in the middle.
+  const map = tree();
+  map.layout = 'map';
+  for (const k of map.root.children) k.side = 'r';
+  layoutDoc(map, opts());
+  const kids = map.root.children;
+  assert.ok(Math.abs(cy(kids[0]) + cy(kids[2])) < 1e-9 && Math.abs(cy(kids[1])) > 1);
 });
 
 test('tree chart lists every topic below its parent, indented', () => {
